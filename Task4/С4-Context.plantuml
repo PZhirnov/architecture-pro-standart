@@ -1,0 +1,31 @@
+@startuml C4_Context_Rates_Distribution
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+title Контекст — раздача ставок кол-центру банка и партнёрскому кол-центру
+
+Person(ccOperator, "Оператор кол-центра банка", "Консультирует клиентов по ставкам")
+Person(boManager, "Менеджер бэк-офиса", "Управляет ставками")
+Person(partner, "Партнёрский кол-центр", "Внешняя организация, работает по скриптам")
+
+System(rates, "Сервис ставок", "Единый источник ставок (Task 3)")
+System(publisher, "Публикатор ставок", "Новый. Формирует и доставляет файлы")
+System(api, "API Gateway / BFF", "TLS, mTLS, rate limiting, маршрутизация")
+System(cc, "Система кол-центра банка", "React.js, Java Spring Boot")
+System(webCabinet, "Резервный web-кабинет ставок", "Новый. Read-only доступ")
+System(sftp, "SFTP-шлюз (DMZ)", "Хранилище файлов для партнёра")
+System(monitoring, "Мониторинг", "Метрики, алерты, дашборды")
+
+Rel(ccOperator, cc, "Смотрит ставки", "UI")
+Rel(boManager, rates, "Изменяет ставки", "UI/HTTPS")
+Rel(cc, api, "GET /rates", "REST/mTLS")
+Rel(api, rates, "Чтение ставок", "REST")
+Rel(ccOperator, webCabinet, "Резервный просмотр", "HTTPS")
+Rel(webCabinet, api, "GET /rates", "REST")
+Rel(rates, publisher, "Событие rate.changed", "Kafka")
+Rel(publisher, sftp, "Выгрузка файлов", "SFTP")
+Rel(sftp, partner, "Забирает файлы", "SFTP")
+Rel(partner, sftp, "Возвращает ack", "SFTP")
+Rel(publisher, monitoring, "Метрики и алерты", "HTTPS")
+
+SHOW_LEGEND()
+@enduml
