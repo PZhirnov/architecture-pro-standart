@@ -1,0 +1,108 @@
+@startuml C4_Component_Credit_Online
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Компоненты — Credit Application Service, Scoring Gateway, Pre-approved Offers Service и интеграция с KK
+
+Container(api, "API Gateway / BFF", "Java Spring Boot")
+Container(site, "Сайт", "PHP, React.js")
+Container(ib, "Интернет-банк", "ASP.NET MVC")
+Container(notify, "Notification Service", "Java Spring Boot")
+Container(otp, "OTP Service", "Java Spring Boot")
+ContainerQueue(kafka, "Kafka", "Apache Kafka")
+Container(absAdapter, "ABS Adapter", "Java Spring Boot")
+
+Container_Boundary(creditApp, "Credit Application Service") {
+  Component(appApi, "Application API", "Java Spring Boot", "REST для сайта и ИБ: создание заявки, статус")
+  Component(idemFilter, "Idempotency Filter", "Spring Filter", "Защита от дублей по requestId")
+  Component(appOrch, "Application Orchestrator", "Java Spring Boot", "Оркестрация: проверка предодобрения, скоринг, отправка в KK")
+  Component(stateMachine, "Status State Machine", "Spring StateMachine", "NEW → PRELIM_DECISION → SENT_TO_KK → UNDER_REVIEW → APPROVED/DECLINED → ISSUED")
+  Component(appRepo, "Application Repository", "Spring Data JPA", "Хранение заявок и статусов")
+  Component(kkClient, "KK Ingestion Client", "Java Spring Boot", "REST-клиент к KK (новый канал)")
+  Component(sgClient, "Scoring Gateway Client", "Java Spring Boot", "Вызовы Scoring Gateway")
+  Component(offersClient, "Offers Client", "Java Spring Boot", "Проверка предодобрения")
+  Component(appOutbox, "Outbox Publisher", "Java Spring Boot", "Надёжная публикация событий в Kafka")
+}
+ContainerDb(creditAppDb, "БД заявок", "MS SQL")
+
+Container_Boundary(scoringGw, "Scoring Gateway") {
+  Component(sgApi, "Scoring API", "Java Spring Boot", "Полный скоринг (новый клиент с паспортом)")
+  Component(sgSimplify, "Simplified Re-scoring API", "Java Spring Boot", "Упрощённая перепроверка предодобренных заявок")
+  Component(sgCache, "Result Cache", "Redis", "Кэш результатов скоринга")
+  Component(sgCB, "Circuit Breaker / Rate Limiter", "Resilience4j", "Защита Scoring от пиков")
+  Component(sgScoringClient, "Scoring Client", "Java Spring Boot", "REST к существующей системе скоринга")
+  Component(sgBkiClient, "BKI Client", "Java Spring Boot", "REST к БКИ")
+  Component(sgAudit, "Audit Logger", "Java Spring Boot", "Аудит вызовов и решений")
+}
+
+Container_Boundary(offers, "Pre-approved Offers Service") {
+  Component(ofApi, "Offers Query API", "Java Spring Boot", "Выдача предложений для ИБ и сайта")
+  Component(ofRepo, "Offers Repository", "Spring Data JPA", "Хранение предложений и их версий")
+  Component(ofLoader, "Scoring Results Loader", "Spring Batch", "Загрузка существующих результатов скоринга (вне часов пик)")
+  Component(ofRules, "Eligibility Rules", "Java Spring Boot", "Правила eligibility и расчёт суммы")
+  Component(ofCache, "Offers Cache", "Redis", "Быстрое чтение в ИБ")
+}
+ContainerDb(offersDb, "БД предложений", "MS SQL")
+
+Container_Boundary(kk, "Кредитный конвейер (KK)") {
+  Component(kkApi, "KK Ingestion API", "Java Spring Boot / Camunda", "Новый REST-эндпоинт для онлайн-заявок")
+  Component(kkMapper, "Application Mapper", "Java", "Маппинг входящей заявки в процесс Camunda")
+  Component(kkProcess, "Camunda Process", "Camunda BPM", "Обработка заявки, решение менеджера")
+  Component(kkPublisher, "Status Publisher", "Java", "Публикация событий статусов в Kafka")
+}
+ContainerDb(kkDb, "БД KK", "Oracle")
+Container(scoring, "Система скоринга", "Python, Flask, PostgreSQL")
+System_Ext(bki, "БКИ", "REST API")
+System_Ext(sms, "СМС-шлюз", "Внешний")
+
+Rel(site, api, "REST/HTTPS")
+Rel(ib, api, "REST/HTTPS")
+Rel(api, appApi, "REST")
+Rel(api, ofApi, "REST")
+Rel(api, otp, "REST")
+
+Rel(appApi, idemFilter, "Проверка")
+Rel(idemFilter, appOrch, "Передача")
+Rel(appOrch, offersClient, "Проверка предодобрения")
+Rel(offersClient, ofApi, "REST")
+Rel(appOrch, sgClient, "Запрос скоринга")
+Rel(sgClient, sgApi, "REST — полный")
+Rel(sgClient, sgSimplify, "REST — упрощённый")
+Rel(appOrch, kkClient, "Отправка заявки")
+Rel(kkClient, kkApi, "REST")
+Rel(appOrch, stateMachine, "Смена статуса")
+Rel(appOrch, appRepo, "Сохранение")
+Rel(appRepo, creditAppDb, "JDBC")
+Rel(appOrch, appOutbox, "События")
+Rel(appOutbox, kafka, "Публикация")
+
+Rel(sgApi, sgScoringClient, "Вызов")
+Rel(sgSimplify, sgScoringClient, "Упрощённый вызов")
+Rel(sgScoringClient, scoring, "REST")
+Rel(sgApi, sgBkiClient, "Запрос БКИ")
+Rel(sgSimplify, sgBkiClient, "Проверка изменений")
+Rel(sgBkiClient, bki, "REST API")
+Rel(sgApi, sgCache, "Кэш")
+Rel(sgSimplify, sgCache, "Кэш")
+Rel(sgApi, sgCB, "Защита")
+Rel(sgApi, sgAudit, "Аудит")
+
+Rel(ofLoader, kkDb, "Чтение результатов скоринга")
+Rel(ofLoader, ofRules, "Расчёт")
+Rel(ofRules, ofRepo, "Сохранение")
+Rel(ofRepo, offersDb, "JDBC")
+Rel(ofApi, ofRepo, "Чтение")
+Rel(ofApi, ofCache, "Кэш")
+
+Rel(kkApi, kkMapper, "Маппинг")
+Rel(kkMapper, kkProcess, "Запуск процесса")
+Rel(kkProcess, kkDb, "JDBC")
+Rel(kkProcess, kkPublisher, "Событие статуса")
+Rel(kkPublisher, kafka, "Публикация")
+Rel(kafka, notify, "События")
+Rel(notify, sms, "HTTPS")
+
+Rel(kafka, absAdapter, "События одобрения")
+Rel(absAdapter, kkDb, "Чтение одобренных заявок", "Staging Oracle / polling")
+
+SHOW_LEGEND()
+@enduml

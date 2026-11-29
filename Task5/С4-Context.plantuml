@@ -1,0 +1,48 @@
+@startuml C4_Context_Credit_Online
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+title Контекст — онлайн-заявка на кредит (сайт и интернет-банк)
+
+Person(client, "Клиент", "Новый или существующий клиент банка")
+Person(branchEmp, "Сотрудник отделения", "Продолжает онлайн-заявку, проводит KYC")
+Person(creditManager, "Менеджер кредитного бэк-офиса", "Работает с заявкой в KK")
+
+System(site, "Сайт банка", "PHP, React.js. Предложение и заявка")
+System(ib, "Интернет-банк", "ASP.NET MVC 4.5. Предодобренные предложения, заявка")
+System(api, "API Gateway / BFF", "TLS, JWT, rate limiting, маршрутизация")
+System(creditApp, "Credit Application Service", "Новый. Заявки, статусы, идемпотентность, outbox")
+System(offers, "Pre-approved Offers Service", "Новый. Хранит предодобренные предложения")
+System(scoringGw, "Scoring Gateway", "Новый. Изоляция Scoring, кэш, упрощённая перепроверка")
+System(kk, "Кредитный конвейер (KK)", "Camunda, Oracle. Обработка заявок и решение")
+System(scoring, "Система кредитного скоринга", "Python, Flask, PostgreSQL")
+System(abs, "АБС", "Delphi, Oracle. Бронирование и выдача кредита")
+System(notify, "Notification Service", "СМС по событиям (Task 3)")
+System(otp, "OTP Service", "СМС-код для подтверждения (Task 3)")
+
+System_Ext(bki, "Бюро кредитных историй", "REST API")
+System_Ext(sms, "СМС-шлюз телеком-оператора", "Отправка СМС")
+
+Rel(client, site, "Смотрит предложение, подаёт заявку", "HTTPS")
+Rel(client, ib, "Смотрит предодобренное предложение, подаёт заявку", "HTTPS")
+Rel(branchEmp, kk, "Продолжает онлайн-заявку", "UI")
+Rel(creditManager, kk, "Обрабатывает заявку", "UI")
+
+Rel(site, api, "REST/HTTPS")
+Rel(ib, api, "REST/HTTPS")
+Rel(api, creditApp, "REST")
+Rel(api, offers, "REST")
+Rel(api, otp, "REST")
+
+Rel(creditApp, offers, "REST — проверка предодобрения")
+Rel(creditApp, scoringGw, "REST — полный/упрощённый скоринг")
+Rel(scoringGw, scoring, "REST")
+Rel(scoringGw, bki, "REST API")
+Rel(creditApp, kk, "REST — онлайн-заявка (новый канал)")
+Rel(kk, creditApp, "Kafka — события статусов")
+Rel(kk, abs, "ABS Adapter — бронирование/выдача", "staging Oracle")
+Rel(offers, kk, "Чтение результатов скоринга", "REST/БД")
+Rel(creditApp, notify, "События", "Kafka")
+Rel(notify, sms, "HTTPS/API")
+
+SHOW_LEGEND()
+@enduml
