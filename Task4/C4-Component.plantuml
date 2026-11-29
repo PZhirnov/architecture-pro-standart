@@ -1,0 +1,56 @@
+@startuml C4_Component_Rates_Distribution
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Компоненты— Сервис ставок и Публикатор (изменения Task 4)
+
+Container(api, "API Gateway / BFF", "Java Spring Boot")
+Container(cc, "Система кол-центра банка", "React.js, Java Spring Boot")
+
+Container_Boundary(rates, "Сервис ставок") {
+  Component(rateApi, "Rate Query API", "Java Spring Boot", "Read-only REST: список, фильтры, версия снапшота")
+  Component(rateAdmin, "Rate Admin API/UI", "Java Spring Boot + React", "CRUD ставок, RBAC, версии")
+  Component(rateDomain, "Rate Domain Service", "Java Spring Boot", "Валидация, версионирование, публикация rate.changed")
+  Component(rateRepo, "Rate Repository", "Spring Data JPA", "Доступ к БД ставок")
+  Component(rateCache, "Rate Cache Adapter", "Redis", "Кэш для быстрого чтения")
+  Component(rateOutbox, "Rate Outbox Publisher", "Java Spring Boot", "Надёжная публикация событий в Kafka")
+}
+
+Container_Boundary(pub, "Публикатор ставок") {
+  Component(snapshotSvc, "Snapshot Builder", "Java Spring Boot", "Формирует CSV/XLSX-снапшот с версией и датой")
+  Component(manifestSvc, "Manifest & Hash", "Java Spring Boot", "SHA-256, метаданные, версия формата")
+  Component(pgpSvc, "PGP Encryptor/Signer", "BouncyCastle", "Шифрование и подпись")
+  Component(sftpClient, "SFTP Client", "Java (JSch/SSHJ)", "Выгрузка на SFTP, повторные попытки")
+  Component(ackTracker, "Ack Tracker", "Java Spring Boot", "Приём и проверка ack-файлов")
+  Component(pubScheduler, "Publication Scheduler", "Spring Scheduler", "Ежедневный снапшот + ретраи")
+  Component(pubMetrics, "Metrics & Alerts", "Micrometer", "Метрики публикации и ошибок")
+}
+
+ContainerDb(ratesDb, "БД ставок", "MS SQL")
+ContainerQueue(kafka, "Kafka", "Apache Kafka")
+System_Ext(sftp, "SFTP-шлюз (DMZ)", "Хранилище файлов")
+System_Ext(partner, "Партнёрский кол-центр", "Внешняя система")
+System_Ext(monitoring, "Мониторинг", "Prometheus/Grafana/Alertmanager")
+
+Rel(cc, api, "GET /rates", "REST/mTLS")
+Rel(api, rateApi, "GET /rates", "REST")
+Rel(rateAdmin, rateDomain, "Команды")
+Rel(rateDomain, rateRepo, "Запись/чтение")
+Rel(rateRepo, ratesDb, "JDBC")
+Rel(rateApi, rateCache, "Чтение")
+Rel(rateDomain, rateOutbox, "Событие в outbox")
+Rel(rateOutbox, kafka, "Публикация rate.changed")
+
+Rel(kafka, snapshotSvc, "rate.changed")
+Rel(pubScheduler, snapshotSvc, "Ежедневный триггер")
+Rel(snapshotSvc, manifestSvc, "Хеш и манифест")
+Rel(snapshotSvc, pgpSvc, "Шифрование")
+Rel(pgpSvc, sftpClient, "Зашифрованный файл")
+Rel(sftpClient, sftp, "SFTP upload")
+Rel(sftp, partner, "Забирает файлы")
+Rel(partner, sftp, "Кладёт ack")
+Rel(sftp, ackTracker, "Polling ack")
+Rel(ackTracker, pubMetrics, "Статус доставки")
+Rel(pubMetrics, monitoring, "Метрики/алерты")
+
+SHOW_LEGEND()
+@enduml
